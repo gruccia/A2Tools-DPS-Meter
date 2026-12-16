@@ -364,6 +364,19 @@
       pending.set(id, { resolve, reject });
       window.parent.postMessage({ a2: 1, id, call: name, args }, "*");
     });
+  // Critical: an uncaught error, or 5 handler errors within a minute. The
+  // meter restarts the page then (`plugin_failed`).
+  let handlerErrors = [];
+  const critical = (what) => call("failed", [String(what).slice(0, 300)]).catch(() => {});
+  const handlerFailed = (what) => {
+    const now = Date.now();
+    handlerErrors = handlerErrors.filter((t) => now - t < 60000);
+    handlerErrors.push(now);
+    if (handlerErrors.length >= 5) {
+      handlerErrors = [];
+      critical(`handlers failing again and again, last: ${what}`);
+    }
+  };
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
     const msg = event.data;
@@ -389,6 +402,7 @@
         } catch (e) {
           console.error(e);
           reportError(`in its a2.on("${msg.event}") handler: ${e?.message || e}`);
+          handlerFailed(`${msg.event}: ${e?.message || e}`);
         }
       }
     }
@@ -404,6 +418,7 @@
     const file = e.filename ? String(e.filename).split(/[/?#]/).filter(Boolean).pop() : "";
     const where = file ? ` (${file}:${e.lineno}:${e.colno})` : "";
     reportError(`${e.message || e.error || "error"}${where}`);
+    critical(`${e.message || e.error || "error"}${where}`);
   });
   window.addEventListener("unhandledrejection", (e) => {
     const r = e.reason;

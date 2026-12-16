@@ -98,6 +98,12 @@ pub fn page_alive(id: &str) {
         None => pages.push((id.to_string(), now)),
     }
 }
+/// How long ago, ms, each page that has answered did so.
+pub fn page_ages() -> Vec<(String, u64)> {
+    let now = now_ms();
+    let pages = PAGES.lock().unwrap_or_else(|p| p.into_inner());
+    pages.iter().map(|(id, at)| (id.clone(), now.saturating_sub(*at))).collect()
+}
 /// When the clock last went out to the pages.
 static CLOCK_SENT: AtomicU64 = AtomicU64::new(0);
 /// A write to debug.log (logger), and to the packet log.
