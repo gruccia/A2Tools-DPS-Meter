@@ -5591,6 +5591,7 @@ pub fn run() {
             crate::plugins::plugin_storage_set,
             crate::plugins::plugin_log,
             crate::plugins::plugin_alive,
+            crate::plugins::plugin_failed,
             get_dps_snapshot,
             get_skill_details,
             get_details_context,

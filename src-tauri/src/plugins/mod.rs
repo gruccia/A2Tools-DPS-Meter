@@ -17,6 +17,7 @@ pub mod decoder;
 pub mod dock;
 pub mod fps;
 pub mod hotkeys;
+mod recover;
 pub mod widgets;
 #[cfg(feature = "online")]
 pub mod boss_live;
@@ -158,7 +159,7 @@ const PLUGIN_SURFACE_COMMANDS: &[&str] = &[
     // a plugin's own window is refused there).
     "dock_close", "dock_fold", "dock_hello", "layout_edit_start", "meter_shown", "open_settings_at", "open_settings_window",
     "open_url", "plugin_abyss_siege", "plugin_boss_follow", "plugin_boss_timers", "plugin_character_sheets", "plugin_close",
-    "plugin_fps_admin", "plugin_fps_watch", "plugin_alive", "plugin_hello", "plugin_log", "plugin_screenshot", "plugin_set_docked", "plugin_storage_get",
+    "plugin_fps_admin", "plugin_fps_watch", "plugin_alive", "plugin_failed", "plugin_hello", "plugin_log", "plugin_screenshot", "plugin_set_docked", "plugin_storage_get",
     "plugin_storage_set", "plugin_widget_area", "plugin_widget_close", "plugin_widget_drag",
     "plugin_widget_hello", "plugin_widget_open", "plugin_widget_place", "plugin_widget_post",
     "plugin_widget_send", "plugin_widget_where", "plugin_widgets_lock", "plugin_widgets_locked",
@@ -821,6 +822,7 @@ impl PluginHost {
                 let mut stats_seq = 0u64;
                 let mut sheets_seq = 0u64;
                 let mut second_told = Instant::now();
+                let mut recovery = recover::Recovery::default();
                 let mut hp_told: Option<Option<(i32, Option<i32>)>> = None;
                 let mut party_told: Option<Value> = None;
                 let mut ready_told: Option<Value> = None;
@@ -883,6 +885,7 @@ impl PluginHost {
                         broadcast(&app, "second", serde_json::json!(crate::clock::now_ms()));
                         wd::PLUGINS.leave();
                         wd::clock_sent();
+                        recovery.tick(&app);
                     }
                     // The character as the meter learns it (a login, a switch,
                     // or the meter starting mid-game): open plugins hear it then,
@@ -3148,6 +3151,16 @@ pub fn plugin_log(window: tauri::WebviewWindow, plugin: Option<String>, message:
 pub fn plugin_alive(window: tauri::WebviewWindow, plugin: Option<String>) -> Result<(), String> {
     let id = window_plugin(&window, plugin.as_deref())?;
     crate::logging::watchdog::page_alive(&id);
+    Ok(())
+}
+
+/// A plugin's page with a critical JavaScript error (`a2.js`): an uncaught
+/// one, or a handler failing again and again. Restarted at the next round.
+#[tauri::command]
+pub fn plugin_failed(window: tauri::WebviewWindow, plugin: Option<String>, message: String) -> Result<(), String> {
+    let id = window_plugin(&window, plugin.as_deref())?;
+    tracing::warn!("Plugins: {id} critical error: {}", message.chars().take(300).collect::<String>());
+    recover::failed(&id);
     Ok(())
 }
 
