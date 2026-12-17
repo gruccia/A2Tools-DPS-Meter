@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use tauri::Manager;
 
-use super::{disabled, dock, host, open_window, widgets};
+use super::{disabled, dock, set_enabled};
 use crate::logging::watchdog as wd;
 
 const CHECK_EVERY: Duration = Duration::from_secs(5);
@@ -131,44 +131,28 @@ fn destroy(app: &tauri::AppHandle, label: &str) {
     }
 }
 
-fn restart(app: &tauri::AppHandle, ids: &[String], dock_dead: bool) {
-    let Ok(host) = host(app) else { return };
-    let docked = dock::members(app);
-    let (in_dock, own): (Vec<&String>, Vec<&String>) = ids.iter().partition(|id| docked.contains(id));
-    for id in own {
-        tracing::warn!("Plugins: {id} stopped answering, restarting it");
-        let label = format!("plugin-{id}");
-        let visible = app.get_webview_window(&label).is_some_and(|w| w.is_visible().unwrap_or(true));
-        widgets::close_all(app, id);
-        destroy(app, &label);
-        if !disabled(app).contains(id) {
-            if let Err(e) = open_window(app, id, visible) {
-                tracing::warn!("Plugins: {id} did not restart: {e}");
-            }
-        }
-    }
-    if in_dock.is_empty() {
+/// Turn a page off and on again, as the player's toggle does. Off closes its
+/// window and widgets; a window that does not close (a hung page) is
+/// destroyed, because a hung page does not answer a close request.
+fn cycle(app: &tauri::AppHandle, id: &str) {
+    if let Err(e) = set_enabled(app, id, false) {
+        tracing::warn!("Plugins: {id} did not turn off: {e}");
         return;
     }
-    tracing::warn!("Plugins: {in_dock:?} stopped answering, restarting in the dock");
-    in_dock.iter().for_each(|id| widgets::close_all(app, id));
+    destroy(app, &format!("plugin-{id}"));
+    if let Err(e) = set_enabled(app, id, true) {
+        tracing::warn!("Plugins: {id} did not turn on again: {e}");
+    }
+}
+
+fn restart(app: &tauri::AppHandle, ids: &[String], dock_dead: bool) {
     if dock_dead {
         destroy(app, dock::LABEL);
-    } else {
-        // Out of the dock and back: its frame is made anew.
-        let mut closed = host.closed.lock().unwrap_or_else(|e| e.into_inner());
-        in_dock.iter().for_each(|id| {
-            closed.insert((*id).clone());
-        });
-        drop(closed);
-        dock::sync(app, None);
-        std::thread::sleep(Duration::from_secs(1));
-        let mut closed = host.closed.lock().unwrap_or_else(|e| e.into_inner());
-        in_dock.iter().for_each(|id| {
-            closed.remove(*id);
-        });
     }
-    dock::sync(app, None);
+    for id in ids {
+        tracing::warn!("Plugins: {id} stopped answering, turning it off and on");
+        cycle(app, id);
+    }
 }
 
 #[cfg(test)]

@@ -381,29 +381,36 @@ pub async fn plugin_set_enabled(app: tauri::AppHandle, id: String, enabled: bool
     if !valid_id(&id) {
         return Err("not a plugin id".into());
     }
+    set_enabled(&app, &id, enabled)?;
+    let host = host(&app)?;
+    Ok(view(&app, &host))
+}
+
+/// The toggle's work: turn a plugin on or off. Also used by the restart of a
+/// hung page (recover.rs), which turns it off and on again.
+pub(super) fn set_enabled(app: &tauri::AppHandle, id: &str, enabled: bool) -> Result<(), String> {
     if !enabled { dock::cancel_manual_open(); }
-    set_disabled(&app, &id, !enabled);
-    reopened(&app, &id);
+    set_disabled(app, id, !enabled);
+    reopened(app, id);
     if enabled {
-        remember_window(&app, &id, Some("shown"));
-        if dock::docks(&app, &id) {
-            dock::sync(&app, Some(&id));
+        remember_window(app, id, Some("shown"));
+        if dock::docks(app, id) {
+            dock::sync(app, Some(id));
         } else {
-            open_window(&app, &id, true)?;
+            open_window(app, id, true)?;
         }
     } else {
         if let Some(window) = app.get_webview_window(&format!("plugin-{id}")) {
             let _ = window.close();
         }
-        dock::sync(&app, None);
+        dock::sync(app, None);
         // Its icons go with it. Closing its own window took them (on the
         // window's going), but one in the plugin dock has none to close, and
         // Event Timers' icons stayed on screen after it was turned off.
-        widgets::close_all(&app, &id);
+        widgets::close_all(app, id);
     }
     tracing::info!("Plugins: {id} {}", if enabled { "enabled" } else { "disabled" });
-    let host = host(&app)?;
-    Ok(view(&app, &host))
+    Ok(())
 }
 
 /// Hide a plugin's windows and widgets while AION2 is closed (`when`
